@@ -5,12 +5,14 @@ name: Build application
 #
 #   push to main      -> build + test, archives kept as workflow artifacts
 #                        ("Actions" tab -> this run -> Artifacts)
-#   published release -> build + test, archives attached to the release
+#   published release -> build + test, archives attached to the release,
+#                        the Windows launcher signed via SignPath
 #   pull request      -> only if it touches something the application
 #                        depends on
 #   weekly            -> catches breakage caused by new versions of
 #                        dependencies even when nobody pushes
-#   manually          -> "Run workflow" button in the Actions tab
+#   manually          -> "Run workflow" button in the Actions tab, optionally
+#                        with a SignPath signing policy to test the signing
 #
 # Documentation: app/README.md
 
@@ -32,6 +34,12 @@ on:
   schedule:
     - cron: "0 4 * * 1"   # Mondays 04:00 UTC
   workflow_dispatch:
+    inputs:
+      signing_policy:
+        description: Sign the Windows launcher with this SignPath signing policy
+        type: choice
+        options: [none, test-signing, release-signing]
+        default: none
 
 # a newer push to the same branch replaces a build that is still running
 concurrency:
@@ -90,6 +98,7 @@ jobs:
           - { os: macos-latest, name: macos }
     permissions:
       contents: write   # only used to attach the archives to a release
+      actions: read     # lets SignPath fetch the unsigned launcher artifact
     defaults:
       run:
         shell: bash
@@ -112,8 +121,55 @@ jobs:
       - name: Install build and test requirements
         run: pip install -r app/requirements-build.txt
 
+      - name: Choose the signing policy
+        id: signing
+        if: matrix.name == 'windows'
+        run: |
+          if [ "${{ github.event_name }}" = release ]; then
+            policy=test-signing
+          elif [ "${{ github.event_name }}" = workflow_dispatch ] && [ "${{ inputs.signing_policy }}" != none ]; then
+            policy="${{ inputs.signing_policy }}"
+          else
+            policy=
+          fi
+          echo "policy=$policy" >> "$GITHUB_OUTPUT"
+
       - name: Build the application
-        run: python app/build.py
+        run: python app/build.py ${{ steps.signing.outputs.policy && '--no-archive' || '' }}
+
+      - name: Store the unsigned launcher for SignPath
+        id: upload-unsigned
+        if: steps.signing.outputs.policy
+        uses: actions/upload-artifact@v4
+        with:
+          name: bacpipe-launcher-unsigned
+          path: app/dist/bacpipe/bacpipe.exe
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Sign the launcher with SignPath
+        if: steps.signing.outputs.policy
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: 414298b9-99d9-45ed-bbe5-01631080b5b2
+          project-slug: bacpipe
+          signing-policy-slug: ${{ steps.signing.outputs.policy }}
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: app/dist/bacpipe
+
+      - name: Check the signature
+        if: steps.signing.outputs.policy
+        shell: pwsh
+        run: |
+          $sig = Get-AuthenticodeSignature app/dist/bacpipe/bacpipe.exe
+          $sig | Format-List Status, StatusMessage, SignerCertificate
+          if (-not $sig.SignerCertificate) { throw "bacpipe.exe is not signed" }
+
+      - name: Archive the application
+        if: steps.signing.outputs.policy
+        run: python app/build.py --archive-only
 
       - name: Test the built application
         run: >-

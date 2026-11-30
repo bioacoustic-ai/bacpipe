@@ -582,6 +582,11 @@ def main():
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="output folder")
     parser.add_argument("--no-compile", action="store_true", help="skip step 5 (bytecode)")
     parser.add_argument("--no-archive", action="store_true", help="skip step 8 (archive)")
+    parser.add_argument(
+        "--archive-only",
+        action="store_true",
+        help="only run step 8: pack an application folder that was built with --no-archive",
+    )
     args = parser.parse_args()
 
     installer = args.installer
@@ -592,6 +597,11 @@ def main():
     output_dir = args.output.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
     layout = layout_for(output_dir, system, config["app"]["name"])
+    if args.archive_only:
+        if not layout.launcher.exists():
+            sys.exit(f"No application found in {layout.root}, build it first with --no-archive")
+        make_archive(layout, version, output_dir)
+        return
     print(f"Building bacpipe {version} for {system} {arch} -> {layout.root}")
     started = time.time()
 
