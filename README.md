@@ -50,6 +50,24 @@ bacpipe.play()
 ```
 ## Getting started
 
+**New to audio analysis?** Start with the [standalone application](#standalone-application)
+if you prefer to work in a browser. For a first run, choose a few short recordings
+you know well. For example, try two clips of the same bird call and one of rain.
+
+1. Choose one model and run the pipeline. The model turns each segment of sound
+   into a list of numbers called an **embedding**. A long recording can produce
+   many embeddings, so you may see more points than files.
+2. In the [dashboard](#dashboard-visualization), choose **Single model** and
+   colour the points by file. Look for points from the two bird recordings
+   near each other. Do any appear closer to the rain recording?
+3. Listen back to the original recordings. A patch of wind or a second animal
+   can help explain a surprising grouping. Nearby points are a clue to explore,
+   not a species identification.
+
+If you have a table of known calls and their times, see [Using your annotations](#using-your-annotations).
+You can explore recordings without that table. To repeat the analysis in Python,
+start with the notebooks below.
+
 For a detailed description of the API, see [API](#api).
 
 The best way to learn bacpipe is through the **Jupyter notebooks** in `bacpipe/examples`, which demonstrate six different use cases. Two good places to start:
